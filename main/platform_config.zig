@@ -27,6 +27,6 @@ pub fn readInput(buffer: []u8, timeout_ms: i32) usize {
 
 // 3. Expose the UART Writer we built
 // This routes ZigZag's screen drawing commands to the serial cable.
-pub fn getWriter() std.io.Writer {
-    return uart_writer.writer.any();
+pub fn getWriter() uart_writer.Writer {
+    return uart_writer.writer;
 }

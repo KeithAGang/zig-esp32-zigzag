@@ -13,33 +13,41 @@ var os_memory_pool: [32768]u8 = undefined;
 export fn app_main() void {
     const c = @import("idf_c/idf_c.zig").c;
     uart.Terminal.init();
-    c.vTaskDelay(50);
+    // Delay slightly to let the serial monitor connect
+    c.vTaskDelay(100);
+    uart.Terminal.print("\r\n\r\n================================\r\n");
+    uart.Terminal.print(">>> RAW UART IS ALIVE! <<<\r\n");
+    uart.Terminal.print("================================\r\n\r\n");
 
     const fba = std.heap.FixedBufferAllocator.init(&os_memory_pool);
     _ = fba; // We will pass this to ZigZag's Model-View-Update engine later
 
     // Tell ZigZag to paint its buffers over our serial cable
+    // 1. 🔥 DISABLE the VT100 hijackers so it prints like normal text!
     const config = zigzag.terminal.Config{
-        //   .output = uart_writer.writer.any(),
+        .alt_screen = false,
+        .mouse = false,
+        .hide_cursor = false,
     };
+
     var term = zigzag.Terminal.init(config) catch {
-        uart.Terminal.print("Failed to initialize ZigZag!\r\n");
+        uart.Terminal.print("Failed to init ZigZag!\r\n");
         return;
     };
-    // We don't defer term.deinit() because the OS never stops running!
-    // 1. Wipe the QEMU screen
-    term.clear() catch return;
 
-    // 2. Draw a test UI using the library's absolute positioning
-    term.writeAt(2, 5, "╭─────────────────────────────╮") catch return;
-    term.writeAt(3, 5, "│  ESP32-C3 BAREMETAL BOOT    │") catch return;
-    term.writeAt(4, 5, "│  ZigZag Framework Active    │") catch return;
-    term.writeAt(5, 5, "╰─────────────────────────────╯") catch return;
+    term.clear() catch {};
 
-    // 3. Beam the mathematical difference over the UART cable
-    term.flush() catch return;
+    // 2. Draw the UI
+    term.writeAt(2, 5, "╭─────────────────────────────╮") catch {};
+    term.writeAt(3, 5, "│  ESP32-C3 BAREMETAL BOOT    │") catch {};
+    term.writeAt(4, 5, "│  ZigZag Framework Active    │") catch {};
+    term.writeAt(5, 5, "╰─────────────────────────────╯") catch {};
 
-    // Halt the CPU so we can stare at it without melting your i5
+    // 3. 🔥 THE HARDWARE FLUSH: Force a newline to trigger the ESP32 UART FIFO
+    term.writeAt(6, 0, "\r\n\r\n") catch {};
+
+    term.flush() catch {};
+
     while (true) {
         c.vTaskDelay(100);
     }
