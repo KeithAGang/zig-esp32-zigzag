@@ -4,8 +4,8 @@ const idf_data = @import("main/paths.zig");
 pub fn build(b: *std.Build) void {
     const target = b.resolveTargetQuery(.{
         .cpu_arch = .riscv32,
-        .os_tag = .linux,
-        .abi = .musl,
+        .os_tag = .freestanding,
+        .abi = .none,
         .cpu_model = .{ .explicit = &std.Target.riscv.cpu.esp32c3 },
         // ESP32-P4 has an FPU — tell Zig to use single-precision hard float
         // so the output matches ESP-IDF's -mabi=ilp32f object

@@ -1,29 +1,66 @@
 const std = @import("std");
 const uart = @import("uart/uart.zig");
 const zigzag = @import("zigzag");
-const uart_writer = @import("uart_writer.zig");
 
-// 🔥 THE DEPENDENCY INJECTION SOCKET 🔥
-// This proves to ZigZag that it is running on your hardware
-pub const zigzag_options = @import("platform_config.zig");
+// In app.zig (Only works on 'freestanding' targets)
+pub const os = struct {
+    pub const system = struct {
+        pub fn write(fd: i32, buf: [*]const u8, count: usize) usize {
+            if (fd == 1) { // File Descriptor 1 is Standard Output (stdout)
+                uart.Terminal.print(buf[0..count]);
+                return count;
+            }
+            // If ZigZag tries to write to stderr (fd 2) or anything else, just pretend it worked.
+            return count;
+        }
+    };
+};
 
-// We keep your safe static RAM for future ZigZag allocations!
+// 1. 🔥 THE LOGGER INTERCEPT 🔥
+// This overrides the default Zig logger for the entire application and all dependencies.
+pub fn log(
+    comptime level: std.log.Level,
+    comptime scope: @TypeOf(.EnumLiteral),
+    comptime format: []const u8,
+    args: anytype,
+) void {
+    _ = level;
+    _ = scope;
+
+    // We format the string into a temporary buffer...
+    var buf: [512]u8 = undefined;
+    const msg = std.fmt.bufPrint(&buf, format, args) catch return;
+
+    // ...and blast it out the UART!
+    uart.Terminal.print(msg);
+}
+
+// Ensure the standard library uses our custom logger
+pub const std_options: std.Options = .{
+    .log_level = .debug,
+    .logFn = log,
+
+    .page_size_min = 4096,
+    .page_size_max = 4096,
+};
+
 var os_memory_pool: [32768]u8 = undefined;
 
 export fn app_main() void {
     const c = @import("idf_c/idf_c.zig").c;
     uart.Terminal.init();
-    // Delay slightly to let the serial monitor connect
+
     c.vTaskDelay(100);
     uart.Terminal.print("\r\n\r\n================================\r\n");
     uart.Terminal.print(">>> RAW UART IS ALIVE! <<<\r\n");
     uart.Terminal.print("================================\r\n\r\n");
 
     const fba = std.heap.FixedBufferAllocator.init(&os_memory_pool);
-    _ = fba; // We will pass this to ZigZag's Model-View-Update engine later
+    _ = fba;
 
-    // Tell ZigZag to paint its buffers over our serial cable
-    // 1. 🔥 DISABLE the VT100 hijackers so it prints like normal text!
+    // 2. We use standard logging instead of trying to wire up a fake file!
+    std.log.info("Starting ZigZag Init...", .{});
+
     const config = zigzag.terminal.Config{
         .alt_screen = false,
         .mouse = false,
@@ -31,19 +68,18 @@ export fn app_main() void {
     };
 
     var term = zigzag.Terminal.init(config) catch {
-        uart.Terminal.print("Failed to init ZigZag!\r\n");
+        std.log.err("Failed to init ZigZag!", .{});
         return;
     };
 
     term.clear() catch {};
 
-    // 2. Draw the UI
+    // 3. Draw the UI
     term.writeAt(2, 5, "╭─────────────────────────────╮") catch {};
     term.writeAt(3, 5, "│  ESP32-C3 BAREMETAL BOOT    │") catch {};
     term.writeAt(4, 5, "│  ZigZag Framework Active    │") catch {};
     term.writeAt(5, 5, "╰─────────────────────────────╯") catch {};
 
-    // 3. 🔥 THE HARDWARE FLUSH: Force a newline to trigger the ESP32 UART FIFO
     term.writeAt(6, 0, "\r\n\r\n") catch {};
 
     term.flush() catch {};
